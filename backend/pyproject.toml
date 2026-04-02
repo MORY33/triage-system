@@ -1,0 +1,24 @@
+[tool.poetry]
+name = "nava-backend"
+version = "0.1.0"
+description = "Nava Triage — housing community management system"
+authors = []
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.13"
+fastapi = "0.115.14"
+uvicorn = { version = "0.34.3", extras = ["standard"] }
+sqlmodel = "0.0.22"
+alembic = "1.18.4"
+httpx = "0.28.1"
+openai = "1.109.1"
+instructor = "1.12.0"
+python-dotenv = "1.2.2"
+python-multipart = ">=0.0.9"
+elevenlabs = "1.59.0"
+langdetect = "^1.0.9"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

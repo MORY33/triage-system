@@ -1,0 +1,98 @@
+[
+  {
+    "kanal": "Email",
+    "od": "jan.kowalski@gmail.com",
+    "temat": "Zepsuta brama — pilne",
+    "tresc": "Brama do garażu podziemnego jest otwarta od 3 dni. Może wejść każdy. Dwa razy dzwoniłem, brak odpowiedzi."
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 601 234 567",
+    "temat": null,
+    "tresc": "Hej, przecieka sufit na klatce schodowej 3. piętro, robi się coraz gorzej"
+  },
+  {
+    "kanal": "Email",
+    "od": "m.wisniewska@wp.pl",
+    "temat": "Brak rozliczenia za marzec",
+    "tresc": "Ani ja, ani sąsiadka z 14B nie dostałyśmy rozliczenia za marzec. Proszę o przesłanie."
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 799 112 233",
+    "temat": null,
+    "tresc": "Mieszkanie 4B znowu wynajmuje na Airbnb. To jest niezgodne z regulaminem wspólnoty. Co z tym będziecie robić?"
+  },
+  {
+    "kanal": "Email",
+    "od": "zarzad@wspolnota-mokotow.pl",
+    "temat": "Decyzja zarządu — remont dachu",
+    "tresc": "Otrzymaliśmy trzy oferty na remont dachu. Zarząd musi podjąć decyzję przed kwietniowym zebraniem. Proszę o podsumowanie i rekomendację."
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 512 887 001",
+    "temat": null,
+    "tresc": "Pani Ania nie odpowiada od tygodnia na moje maile w sprawie funduszu remontowego"
+  },
+  {
+    "kanal": "Email",
+    "od": "p.nowak@gmail.com",
+    "temat": "Skargi na hałas — mieszkanie 12A",
+    "tresc": "To już czwarta skarga na to mieszkanie. Głośna muzyka każdą noc po północy. Nic nie zostało zrobione."
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 604 332 119",
+    "temat": null,
+    "tresc": "Winda znowu zepsuta w budynku B. Trzeci raz w tym miesiącu."
+  },
+  {
+    "kanal": "Email",
+    "od": "r.dabrowska@onet.pl",
+    "temat": "Odnowienie ubezpieczenia",
+    "tresc": "Ubezpieczenie budynku kończy się 30 kwietnia. Nie widzę tego w agendzie zebrania. Kto się tym zajmuje?"
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 733 201 445",
+    "temat": null,
+    "tresc": "Czy ktoś może potwierdzić, że moja wpłata na fundusz eksploatacyjny dotarła? Zapłaciłem 3 tygodnie temu."
+  },
+  {
+    "kanal": "Email",
+    "od": "jan.kowalski@gmail.com",
+    "temat": "RE: Zepsuta brama",
+    "tresc": "Piszę PO RAZ TRZECI. Brama nadal otwarta. Jeśli do końca tygodnia nic się nie zmieni, zgłaszam sprawę do nadzoru budowlanego."
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 601 234 567",
+    "temat": null,
+    "tresc": "O tej przeciekającej klatce schodowej co pisałem — teraz leje się na skrzynkę elektryczną. To chyba groźne?"
+  },
+  {
+    "kanal": "Voicemail",
+    "od": "+48 888 100 200",
+    "temat": null,
+    "tresc": "[Transkrypcja Whisper, pewność ~72%] Dzień dobry, dzwonię... chyba Lewandowska z... [nieczytelne]... bo proszę pani, w piwnicy jest woda na... nie wiem... dwadzieścia centymetrów? Może więcej. I śmierdzi. Proszę o... [nieczytelne]... jak najszybciej."
+  },
+  {
+    "kanal": "Email",
+    "od": "biuro@bud-serwis.pl",
+    "temat": "Faktura nr FS/2024/0892",
+    "tresc": "W załączniku przesyłam fakturę za przegląd instalacji gazowej (budynki A–C). Kwota 8.200 zł netto. Proszę o potwierdzenie lub zgłoszenie korekt w ciągu 7 dni roboczych."
+  },
+  {
+    "kanal": "Email",
+    "od": "tomek.zielinski@outlook.com",
+    "temat": "Quick question about the parking spot",
+    "tresc": "Hi, I just moved in (apt 7C) and my Polish is still not great. Is there a way to rent an additional parking spot in the garage? Also the intercom doesn't seem to work for my unit. Thanks!"
+  },
+  {
+    "kanal": "SMS",
+    "od": "+48 606 999 111",
+    "temat": null,
+    "tresc": "Cześć, z tego co wiem to pani z 8A też ma zalany sufit, chyba ten sam problem co u mnie na 3 piętrze. Może warto sprawdzić całą pionówkę?"
+  }
+]
