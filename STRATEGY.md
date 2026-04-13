@@ -6,13 +6,13 @@
 
 **Autoryzacja** — zabezpieczyć API przed dostępem z zewnątrz.
 
-**CI/CD** — GitHub Actions + deploy jednym `git push`.
+**CI/CD**
 
 ## Najbliższy miesiąc
 
-**Prawdziwe źródła wiadomości** — SMS (Twilio), email (IMAP), voicemail (ElevenLabs scribe). Wspólny interfejs `IncomingMessage` niezależnie od kanału.
+**Prawdziwe źródła wiadomości** — SMS (Twilio), email (IMAP),
 
-**Router modeli LLM** — kierowanie prostych zgłoszeń do tańszych modeli, złożonych do droższych. Potencjalnie ~60% oszczędności.
+**Router modeli LLM** — kierowanie prostych zgłoszeń do tańszych modeli, złożonych do droższych.
 
 **PostgreSQL + pgvector** — similarity search po embeddingach, żeby skalować się powyżej 100k issues.
 
@@ -28,4 +28,3 @@
 
 **Zbieżność feedback loop** — reguły mogą się wzajemnie wykluczać. Potrzebne wykrywanie konfliktów i limit aktywnych reguł.
 
-**Koszt vs trafność** — Opus jest 5x droższy od Sonneta, a próg przełączania jest arbitralny. Potrzebne pomiary trafności per model i A/B testy.

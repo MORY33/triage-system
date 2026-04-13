@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 
 from database import get_session
 from models import Message, KnowledgeRule, Notification
+from services.metrics import per_message_averages, summarize_llm_metrics
 
 router = APIRouter(prefix="/api", tags=["stats"])
 
@@ -35,6 +36,18 @@ def get_stats(session: Session = Depends(get_session)):
                     llm["remaining_usd"] = key_data.get("limit_remaining")
         except Exception:
             pass
+
+    triage_summary = summarize_llm_metrics(service="triage")
+    triage_avgs = per_message_averages(service="triage")
+    llm["triage"] = {
+        "total_cost_usd": triage_summary["total_cost_usd"],
+        "total_tokens": triage_summary["total_tokens"],
+        "total_latency_ms": triage_summary["total_latency_ms"],
+        "call_count": triage_summary["call_count"],
+        "messages_triaged": triage_summary["message_count"],
+        "avg_cost_per_message_usd": triage_avgs["avg_cost_per_message_usd"],
+        "avg_latency_per_message_ms": triage_avgs["avg_latency_per_message_ms"],
+    }
 
     return {
         "processed": processed,
