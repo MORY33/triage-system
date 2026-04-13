@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { PRIORITY_ORDER, PRIORITY_BADGE_COLOR, CARD_HOVER } from '../constants/priorities'
 import { timeAgo, nearestDeadlineDays } from '../utils/dates'
 
-const FILTERS = ['ALL', 'CRITICAL', 'MAINTENANCE', 'FINANCE', 'COMPLAINT']
+const FILTERS = ['ALL', 'CRITICAL', 'MAINTENANCE', 'FINANCE', 'COMPLAINT', 'ADMIN']
 
 export default function IssueList({ issues, selectedId, onSelect, mobileShowDetail }) {
   const [showResolved, setShowResolved] = useState(false)

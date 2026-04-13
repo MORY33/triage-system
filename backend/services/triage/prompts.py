@@ -1,39 +1,11 @@
 from datetime import date
 
-from models import ChannelEnum, Issue, KnowledgeRule, Message
+from models import Issue, KnowledgeRule, Message
 
-
-def build_agent_system_prompt(
-    open_issues: list[Issue],
-    knowledge_rules: list[KnowledgeRule],
-    today_date: str | None = None,
-) -> str:
-    if today_date is None:
-        today_date = date.today().isoformat()
-
-    # --- issues context in XML ---
-    if open_issues:
-        issues_lines = [
-            f'  <issue id="{i.id}" category="{i.category}" priority="{i.priority.value}" '
-            f'sender_type="{i.sender_type}" messages="{i.message_count}">{i.title}</issue>'
-            for i in open_issues
-        ]
-        issues_ctx = "<open_issues>\n" + "\n".join(issues_lines) + "\n</open_issues>"
-    else:
-        issues_ctx = "<open_issues>brak</open_issues>"
-
-    # --- knowledge rules with authority framing ---
-    if knowledge_rules:
-        rules_lines = [f"  <rule>{r.rule_text}</rule>" for r in knowledge_rules]
-        rules_ctx = (
-            '<knowledge_rules authority="korekty_admina">\n'
-            + "\n".join(rules_lines)
-            + "\n</knowledge_rules>"
-        )
-    else:
-        rules_ctx = "<knowledge_rules>brak</knowledge_rules>"
-
-    return f"""<role>
+# Static part of the system prompt — never changes between runs.
+# Cached at OpenRouter with 1-hour TTL so all steps within a run (and
+# across runs within the same hour) skip re-sending these ~1 800 tokens.
+_STATIC_SYSTEM_PROMPT = """<role>
 Jesteś agentem AI triażującym wiadomości przychodzące dla administratora polskiej wspólnoty mieszkaniowej.
 Twoje zadania: klasyfikacja, grupowanie z istniejącymi zgłoszeniami, priorytetyzacja, generowanie odpowiedzi.
 Cały reasoning i uzasadnienia piszesz PO POLSKU, zwięźle (2-4 zdania).
@@ -195,14 +167,6 @@ Nieoczywiste przypadki wymagające szczególnej uwagi:
 | 4. skarga na hałas (różni nadawcy) | RESIDENT | COMPLAINT | HIGH | link_to_issue do pierwszego + escalate_priority |
 </examples>
 
-<context>
-Data dzisiejsza: {today_date}
-
-{issues_ctx}
-
-{rules_ctx}
-</context>
-
 <critical_rules>
 BEZWZGLĘDNIE PRZESTRZEGAJ — te zasady mają najwyższy priorytet:
 
@@ -218,6 +182,55 @@ BEZWZGLĘDNIE PRZESTRZEGAJ — te zasady mają najwyższy priorytet:
 
 6. HISTORIA NADAWCY: "Brak historii" = nadawca pisze PO RAZ PIERWSZY. Frazy "coraz gorzej", "nadal", "wciąż" opisują stan problemu, NIE historię kontaktu.
 </critical_rules>"""
+
+
+def build_agent_system_prompt(
+    open_issues: list[Issue],
+    knowledge_rules: list[KnowledgeRule],
+    today_date: str | None = None,
+) -> list[dict]:
+    """Return system prompt as a list of content blocks for OpenRouter prompt caching.
+
+    Block 1 — static instructions (cached, 1h TTL): role, process, classification,
+               grouping, edge_cases, reply_format, examples, critical_rules.
+    Block 2 — dynamic context (not cached): today's date, open issues, knowledge rules.
+    """
+    if today_date is None:
+        today_date = date.today().isoformat()
+
+    if open_issues:
+        issues_lines = [
+            f'  <issue id="{i.id}" category="{i.category}" priority="{i.priority.value}" '
+            f'sender_type="{i.sender_type}" messages="{i.message_count}">{i.title}</issue>'
+            for i in open_issues
+        ]
+        issues_ctx = "<open_issues>\n" + "\n".join(issues_lines) + "\n</open_issues>"
+    else:
+        issues_ctx = "<open_issues>brak</open_issues>"
+
+    if knowledge_rules:
+        rules_lines = [f"  <rule>{r.rule_text}</rule>" for r in knowledge_rules]
+        rules_ctx = (
+            '<knowledge_rules authority="korekty_admina">\n'
+            + "\n".join(rules_lines)
+            + "\n</knowledge_rules>"
+        )
+    else:
+        rules_ctx = "<knowledge_rules>brak</knowledge_rules>"
+
+    dynamic_context = f"<context>\nData dzisiejsza: {today_date}\n\n{issues_ctx}\n\n{rules_ctx}\n</context>"
+
+    return [
+        {
+            "type": "text",
+            "text": _STATIC_SYSTEM_PROMPT,
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        },
+        {
+            "type": "text",
+            "text": dynamic_context,
+        },
+    ]
 
 
 def format_message(

@@ -70,6 +70,7 @@ async def run_agent_triage(msg_id: int, model: str = MODEL) -> tuple[int | None,
                         tools=TOOLS,
                         tool_choice="auto",
                         max_tokens=2500,
+                        extra_body={"cache_control": {"type": "ephemeral"}},
                     )
                     tracker.response = response
             except Exception as e:

@@ -44,6 +44,19 @@ export default function App() {
     }
   }
 
+  const handleReopen = async (issueId) => {
+    setLoading(true)
+    try {
+      await fetch(`${api.API}/api/issues/${issueId}/reopen`, { method: 'POST' })
+      await api.fetchIssues()
+      await api.fetchStats()
+      const res = await fetch(`${api.API}/api/issues/${issueId}`)
+      api.setDetail(await res.json())
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const handlePriorityChange = async (issueId, priority) => {
     await fetch(`${api.API}/api/issues/${issueId}/priority`, {
       method: 'PATCH',
@@ -94,6 +107,34 @@ export default function App() {
     const newRule = await res.json()
     api.setRules(prev => [newRule, ...prev])
     api.fetchStats()
+  }
+
+  const refreshDetail = async (issueId) => {
+    const res = await fetch(`${api.API}/api/issues/${issueId}`)
+    api.setDetail(await res.json())
+  }
+
+  const handleNoteAdd = async (issueId, text) => {
+    await fetch(`${api.API}/api/issues/${issueId}/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    await refreshDetail(issueId)
+  }
+
+  const handleNoteEdit = async (issueId, noteId, text) => {
+    await fetch(`${api.API}/api/issues/${issueId}/notes/${noteId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    await refreshDetail(issueId)
+  }
+
+  const handleNoteDelete = async (issueId, noteId) => {
+    await fetch(`${api.API}/api/issues/${issueId}/notes/${noteId}`, { method: 'DELETE' })
+    await refreshDetail(issueId)
   }
 
   const handleCalendarSelectIssue = (issueId) => {
@@ -163,7 +204,11 @@ export default function App() {
             <IssueDetail
               detail={api.detail}
               onResolve={handleResolve}
+              onReopen={handleReopen}
               onPriorityChange={handlePriorityChange}
+              onNoteAdd={handleNoteAdd}
+              onNoteEdit={handleNoteEdit}
+              onNoteDelete={handleNoteDelete}
               loading={loading}
               onMobileBack={() => setMobileShowDetail(false)}
             />
