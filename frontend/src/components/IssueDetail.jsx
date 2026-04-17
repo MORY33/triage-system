@@ -48,9 +48,12 @@ function AgentReasoning({ text }) {
   )
 }
 
-export default function IssueDetail({ detail, onResolve, onPriorityChange, loading, onMobileBack }) {
+export default function IssueDetail({ detail, onResolve, onReopen, onPriorityChange, onNoteAdd, onNoteEdit, onNoteDelete, loading, onMobileBack }) {
   const [replies, setReplies] = useState({})
+  const [selectedMsgIds, setSelectedMsgIds] = useState(new Set())
   const [priorityEdit, setPriorityEdit] = useState('')
+  const [newNoteText, setNewNoteText] = useState('')
+  const [editingNote, setEditingNote] = useState(null) // { id, text }
 
   useEffect(() => {
     if (detail) {
@@ -59,6 +62,7 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
         initial[msg.id] = msg.draft_reply || ''
       }
       setReplies(initial)
+      setSelectedMsgIds(new Set(detail.messages.map(m => m.id)))
       setPriorityEdit(detail.issue.priority)
     }
   }, [detail])
@@ -75,14 +79,21 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
   const isResolved = issue.status === 'RESOLVED'
 
   const editedReplies = messages.filter(
-    msg => (replies[msg.id] || '') !== (msg.draft_reply || '')
+    msg => selectedMsgIds.has(msg.id) &&
+           (replies[msg.id] || '') !== (msg.draft_reply || '')
   )
   const hasEdits = editedReplies.length > 0
+
+  const allSelected = messages.length > 0 && selectedMsgIds.size === messages.length
+  const toggleAll = () => {
+    setSelectedMsgIds(allSelected ? new Set() : new Set(messages.map(m => m.id)))
+  }
 
   const handleApproveClean = () => {
     onResolve(issue.id, {
       final_action: issue.suggested_action,
       edited_replies: [],
+      selected_message_ids: [...selectedMsgIds],
     })
   }
 
@@ -93,6 +104,7 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
         message_id: msg.id,
         final_reply: replies[msg.id],
       })),
+      selected_message_ids: [...selectedMsgIds],
     })
   }
 
@@ -147,18 +159,47 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
 
       {/* Section 2 — Message thread with per-message replies */}
       <section>
-        <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
-          Wątek wiadomości
-        </h3>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+            Wątek wiadomości
+          </h3>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-gray-500">
+              {selectedMsgIds.size}/{messages.length} zaznaczonych
+            </span>
+            <button
+              onClick={toggleAll}
+              disabled={isResolved}
+              className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {allSelected ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}
+            </button>
+          </div>
+        </div>
         <div className="flex flex-col gap-3">
           {messages.map((msg) => {
+            const isSelected = selectedMsgIds.has(msg.id)
+            const toggleMsg = () => {
+              setSelectedMsgIds(prev => {
+                const next = new Set(prev)
+                next.has(msg.id) ? next.delete(msg.id) : next.add(msg.id)
+                return next
+              })
+            }
             const replyVal = replies[msg.id] || ''
             const originalDraft = msg.draft_reply || ''
-            const wasEdited = replyVal !== originalDraft
+            const wasEdited = isSelected && replyVal !== originalDraft
             return (
-              <div key={msg.id} className="border border-gray-700 rounded-md bg-gray-900">
+              <div key={msg.id} className={`border border-gray-700 rounded-md bg-gray-900 transition-opacity ${!isSelected ? 'opacity-50' : ''}`}>
                 <div className="p-2.5">
                   <div className="flex items-center gap-2 text-xs text-gray-400 mb-1.5">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={toggleMsg}
+                      disabled={isResolved}
+                      className="w-3.5 h-3.5 accent-blue-500 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                    />
                     <span>{CHANNEL_ICONS[msg.channel] || '💬'} {msg.channel}</span>
                     <span className="text-gray-600">·</span>
                     <span className="font-medium text-gray-300">{msg.sender}</span>
@@ -175,7 +216,7 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
                     </div>
                   )}
                 </div>
-                {originalDraft && (
+                {originalDraft && (!isResolved || msg.reply_sent) && (
                   <div className="border-t border-gray-700 p-2.5 bg-gray-900/50">
                     <div className="text-xs text-gray-500 mb-1 font-semibold">
                       Odpowiedź ({msg.channel})
@@ -183,8 +224,8 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
                     <textarea
                       value={replyVal}
                       onChange={e => setReplies(prev => ({ ...prev, [msg.id]: e.target.value }))}
-                      disabled={isResolved}
-                      rows={msg.channel === 'SMS' ? 2 : 4}
+                      disabled={isResolved || !isSelected}
+                      rows={msg.channel === 'SMS' ? 2 : msg.channel === 'EMAIL' ? 8 : 4}
                       className="w-full bg-gray-950 border border-gray-700 rounded p-2 text-sm text-gray-100 resize-y focus:outline-none focus:border-blue-500 disabled:opacity-60 transition-colors"
                     />
                     {wasEdited && !isResolved && (
@@ -221,7 +262,102 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
         </div>
       </section>
 
-      {/* Section 4 — Actions */}
+      {/* Section 3.5 — Notes */}
+      {(() => {
+        const notes = (issue.ai_reasoning || '')
+          .split('\n\n')
+          .filter(p => p.trim().startsWith('📝') || p.trim().startsWith('🔧'))
+        if (notes.length === 0) return null
+        return (
+          <section>
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+              Notatki
+            </h3>
+            <div className="flex flex-col gap-2">
+              {notes.map((note, i) => (
+                <div key={i} className="border border-gray-700 rounded-md p-2.5 bg-gray-900 text-sm text-gray-200 whitespace-pre-wrap">
+                  {note.trim()}
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      })()}
+
+
+      {/* Section 4 — Admin Notes */}
+      <section>
+        <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+          Notatki admina
+        </h3>
+        <div className="flex flex-col gap-2">
+          {(detail.admin_notes || []).map(note => (
+            <div key={note.id} className="border border-gray-700 rounded-md bg-gray-900 p-2.5">
+              {editingNote?.id === note.id ? (
+                <div className="flex flex-col gap-2">
+                  <textarea
+                    value={editingNote.text}
+                    onChange={e => setEditingNote(prev => ({ ...prev, text: e.target.value }))}
+                    rows={3}
+                    className="w-full bg-gray-950 border border-gray-600 rounded p-2 text-sm text-gray-100 resize-y focus:outline-none focus:border-blue-500 transition-colors"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => { await onNoteEdit(issue.id, note.id, editingNote.text); setEditingNote(null) }}
+                      disabled={!editingNote.text.trim()}
+                      className="px-3 py-1 bg-blue-700 hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-semibold transition-colors"
+                    >
+                      Zapisz
+                    </button>
+                    <button
+                      onClick={() => setEditingNote(null)}
+                      className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs font-semibold transition-colors"
+                    >
+                      Anuluj
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm text-gray-200 whitespace-pre-wrap flex-1">{note.text}</p>
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      onClick={() => setEditingNote({ id: note.id, text: note.text })}
+                      className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                    >
+                      Edytuj
+                    </button>
+                    <button
+                      onClick={() => onNoteDelete(issue.id, note.id)}
+                      className="text-xs text-red-500 hover:text-red-400 transition-colors"
+                    >
+                      Usuń
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          <div className="flex flex-col gap-2 mt-1">
+            <textarea
+              value={newNoteText}
+              onChange={e => setNewNoteText(e.target.value)}
+              placeholder="Dodaj notatkę..."
+              rows={2}
+              className="w-full bg-gray-900 border border-gray-700 rounded p-2 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:border-blue-500 transition-colors"
+            />
+            <button
+              onClick={async () => { await onNoteAdd(issue.id, newNoteText); setNewNoteText('') }}
+              disabled={!newNoteText.trim()}
+              className="self-start px-3 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed rounded text-xs font-semibold transition-colors"
+            >
+              Dodaj notatkę
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 5 — Actions */}
       <section>
         <div className="flex gap-3 flex-wrap">
           <button
@@ -239,9 +375,18 @@ export default function IssueDetail({ detail, onResolve, onPriorityChange, loadi
             Edytuj i zatwierdź
           </button>
           {isResolved && (
-            <span className="flex items-center text-xs text-green-400 px-2">
-              Zgłoszenie rozwiązane
-            </span>
+            <>
+              <span className="flex items-center text-xs text-green-400 px-2">
+                Zgłoszenie rozwiązane
+              </span>
+              <button
+                onClick={() => onReopen(issue.id)}
+                disabled={loading}
+                className="px-4 py-2 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed rounded text-sm font-semibold transition-colors"
+              >
+                Otwórz ponownie
+              </button>
+            </>
           )}
         </div>
       </section>

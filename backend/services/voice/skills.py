@@ -192,29 +192,29 @@ SKILLS: list[VoiceSkill] = [
         },
         execute=_exec_create_issue,
     ),
-    VoiceSkill(
-        name="call_vendor",
-        description="Wezwij wykonawcę (hydraulik, elektryk, ślusarz, firma sprzątająca)",
-        parameters={
-            "type": "object",
-            "properties": {
-                "vendor_type": {
-                    "type": "string",
-                    "description": "Typ wykonawcy (np. hydraulik, elektryk, ślusarz)",
-                },
-                "location": {
-                    "type": "string",
-                    "description": "Lokalizacja (np. budynek B, klatka 2)",
-                },
-                "issue_id": {
-                    "type": "integer",
-                    "description": "ID powiązanego zgłoszenia (opcjonalnie)",
-                },
-            },
-            "required": ["vendor_type"],
-        },
-        execute=_exec_call_vendor,
-    ),
+    # VoiceSkill(
+    #     name="call_vendor",
+    #     description="Wezwij wykonawcę (hydraulik, elektryk, ślusarz, firma sprzątająca)",
+    #     parameters={
+    #         "type": "object",
+    #         "properties": {
+    #             "vendor_type": {
+    #                 "type": "string",
+    #                 "description": "Typ wykonawcy (np. hydraulik, elektryk, ślusarz)",
+    #             },
+    #             "location": {
+    #                 "type": "string",
+    #                 "description": "Lokalizacja (np. budynek B, klatka 2)",
+    #             },
+    #             "issue_id": {
+    #                 "type": "integer",
+    #                 "description": "ID powiązanego zgłoszenia (opcjonalnie)",
+    #             },
+    #         },
+    #         "required": ["vendor_type"],
+    #     },
+    #     execute=_exec_call_vendor,
+    # ),
     VoiceSkill(
         name="get_summary",
         description="Podsumowanie otwartych zgłoszeń — liczba, krytyczne, pilne",

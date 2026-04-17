@@ -6,7 +6,7 @@ export function useApi() {
   const [issues, setIssues] = useState([])
   const [selectedId, setSelectedId] = useState(null)
   const [detail, setDetail] = useState(null)
-  const [stats, setStats] = useState({ processed: 0, rules: 0, unread_notifications: 0, llm: { total_cost_usd: 0, avg_latency_ms: 0, total_calls: 0 } })
+  const [stats, setStats] = useState({ processed: 0, rules: 0, unread_notifications: 0, llm: { total_cost_usd: 0, avg_latency_ms: 0, total_calls: 0, triage: { total_cost_usd: 0, messages_triaged: 0, avg_cost_per_message_usd: 0, avg_latency_per_message_ms: 0 } } })
   const [notifications, setNotifications] = useState([])
   const [rules, setRules] = useState([])
   const [deadlines, setDeadlines] = useState([])

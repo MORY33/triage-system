@@ -1,7 +1,9 @@
+import asyncio
 import json
 import logging
 import os
-from datetime import date
+import time
+from datetime import date, datetime
 
 from openai import AsyncOpenAI
 from sqlmodel import Session, select
@@ -20,12 +22,12 @@ from .handlers import (
 )
 from .prompts import build_agent_system_prompt, format_message
 from .tools import TOOLS
-from services.metrics import track_llm_call
+from services.metrics import summarize_llm_metrics, track_llm_call
 
 logger = logging.getLogger(__name__)
 
 
-async def run_agent_triage(msg_id: int) -> tuple[int | None, bool]:
+async def run_agent_triage(msg_id: int, model: str = MODEL) -> tuple[int | None, bool]:
     """Run agent triage for a single message. Returns (issue_id, was_created)."""
     with Session(engine) as session:
         msg = session.get(Message, msg_id)
@@ -38,26 +40,37 @@ async def run_agent_triage(msg_id: int) -> tuple[int | None, bool]:
         open_issues = list(session.exec(select(Issue).where(Issue.status == "OPEN")).all())
         knowledge_rules = list(session.exec(select(KnowledgeRule)).all())
 
+        # Pre-fetch: run deterministic lookups before the agent loop so the LLM
+        # has full context on the first call and can often decide in one step.
+        prefetch_history = _tool_get_sender_history(msg.sender, session, exclude_msg_id=msg.id)
+        search_query = f"{msg.subject or ''} {msg.body[:80]}".strip()
+        prefetch_similar = await _tool_search_similar_issues(search_query, session)
+
         messages = [
             {"role": "system", "content": build_agent_system_prompt(
                 open_issues, knowledge_rules, today_date=date.today().isoformat(),
             )},
-            {"role": "user", "content": format_message(msg)},
+            {"role": "user", "content": format_message(
+                msg,
+                sender_history=prefetch_history,
+                similar_issues=prefetch_similar,
+            )},
         ]
 
         current_issue_id: int | None = None
         was_created = False
 
         for step in range(MAX_STEPS):
-            model = _pick_model(open_issues, step=step)
+            step_model = _pick_model(open_issues, step=step, model_override=model)
             try:
-                async with track_llm_call("triage", model, message_id=msg_id, step=step) as tracker:
+                async with track_llm_call("triage", step_model, message_id=msg_id, step=step) as tracker:
                     response = await client.chat.completions.create(
-                        model=model,
+                        model=step_model,
                         messages=messages,
                         tools=TOOLS,
                         tool_choice="auto",
                         max_tokens=2500,
+                        extra_body={"cache_control": {"type": "ephemeral"}},
                     )
                     tracker.response = response
             except Exception as e:
@@ -183,9 +196,6 @@ async def run_agent_triage(msg_id: int) -> tuple[int | None, bool]:
 
 
 async def run_triage(model: str = MODEL) -> dict:
-    global MODEL
-    MODEL = model
-
     with Session(engine) as session:
         pending_ids = [
             m.id
@@ -199,12 +209,20 @@ async def run_triage(model: str = MODEL) -> dict:
     if not pending_ids:
         return {"processed": 0, "issues_created": 0, "issues_updated": 0, "model": model}
 
+    run_started_at = datetime.utcnow()
+    t0 = time.monotonic()
+    sem = asyncio.Semaphore(4)
+
+    async def _bounded(mid: int) -> tuple[int | None, bool]:
+        async with sem:
+            return await run_agent_triage(mid, model=model)
+
+    results = await asyncio.gather(*[_bounded(mid) for mid in pending_ids])
+
     issues_created = 0
     issues_updated = 0
     processed = 0
-
-    for msg_id in pending_ids:
-        issue_id, was_created = await run_agent_triage(msg_id)
+    for issue_id, was_created in results:
         if issue_id is not None:
             processed += 1
             if was_created:
@@ -212,9 +230,35 @@ async def run_triage(model: str = MODEL) -> dict:
             else:
                 issues_updated += 1
 
+    wall_ms = int((time.monotonic() - t0) * 1000)
+
+    summary = summarize_llm_metrics(
+        service="triage",
+        since=run_started_at,
+        message_ids=pending_ids,
+    )
+    divisor = processed or 1
+    total_cost = summary["total_cost_usd"]
+    llm_latency_ms = summary["total_latency_ms"]
+
+    logger.info(
+        f"run_triage done: {processed} msgs in {wall_ms} ms "
+        f"(model={model}, cost=${total_cost:.4f}, tokens={summary['total_tokens']})"
+    )
+
     return {
         "processed": processed,
         "issues_created": issues_created,
         "issues_updated": issues_updated,
         "model": model,
+        "triage_total_ms": wall_ms,
+        "total_cost_usd": total_cost,
+        "total_tokens": summary["total_tokens"],
+        "prompt_tokens": summary["prompt_tokens"],
+        "completion_tokens": summary["completion_tokens"],
+        "llm_latency_ms": llm_latency_ms,
+        "llm_call_count": summary["call_count"],
+        "avg_cost_per_message_usd": total_cost / divisor,
+        "avg_llm_latency_per_message_ms": llm_latency_ms / divisor,
+        "avg_wall_ms_per_message": wall_ms / divisor,
     }

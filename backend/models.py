@@ -34,6 +34,7 @@ class Message(SQLModel, table=True):
     confidence: float | None = None
     language: str = "pl"
     draft_reply: str = ""
+    reply_sent: bool = False
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -75,6 +76,14 @@ class Notification(SQLModel, table=True):
     message: str
     read: bool = False
     created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class AdminNote(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    issue_id: int = Field(foreign_key="issue.id")
+    text: str
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class LLMMetric(SQLModel, table=True):

@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api", tags=["triage"])
 
 
 @router.post("/triage")
-async def trigger_triage(model: str = os.getenv("TRIAGE_MODEL", "anthropic/claude-opus-4-6")):
+async def trigger_triage(model: str = os.getenv("TRIAGE_MODEL", "anthropic/claude-sonnet-4-6")):
     return await run_triage(model=model)
 
 

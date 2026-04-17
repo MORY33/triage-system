@@ -1,39 +1,11 @@
 from datetime import date
 
-from models import ChannelEnum, Issue, KnowledgeRule, Message
+from models import Issue, KnowledgeRule, Message
 
-
-def build_agent_system_prompt(
-    open_issues: list[Issue],
-    knowledge_rules: list[KnowledgeRule],
-    today_date: str | None = None,
-) -> str:
-    if today_date is None:
-        today_date = date.today().isoformat()
-
-    # --- issues context in XML ---
-    if open_issues:
-        issues_lines = [
-            f'  <issue id="{i.id}" category="{i.category}" priority="{i.priority.value}" '
-            f'sender_type="{i.sender_type}" messages="{i.message_count}">{i.title}</issue>'
-            for i in open_issues
-        ]
-        issues_ctx = "<open_issues>\n" + "\n".join(issues_lines) + "\n</open_issues>"
-    else:
-        issues_ctx = "<open_issues>brak</open_issues>"
-
-    # --- knowledge rules with authority framing ---
-    if knowledge_rules:
-        rules_lines = [f"  <rule>{r.rule_text}</rule>" for r in knowledge_rules]
-        rules_ctx = (
-            '<knowledge_rules authority="korekty_admina">\n'
-            + "\n".join(rules_lines)
-            + "\n</knowledge_rules>"
-        )
-    else:
-        rules_ctx = "<knowledge_rules>brak</knowledge_rules>"
-
-    return f"""<role>
+# Static part of the system prompt — never changes between runs.
+# Cached at OpenRouter with 1-hour TTL so all steps within a run (and
+# across runs within the same hour) skip re-sending these ~1 800 tokens.
+_STATIC_SYSTEM_PROMPT = """<role>
 Jesteś agentem AI triażującym wiadomości przychodzące dla administratora polskiej wspólnoty mieszkaniowej.
 Twoje zadania: klasyfikacja, grupowanie z istniejącymi zgłoszeniami, priorytetyzacja, generowanie odpowiedzi.
 Cały reasoning i uzasadnienia piszesz PO POLSKU, zwięźle (2-4 zdania).
@@ -44,15 +16,16 @@ Odpowiedzi do nadawcy (draft_reply) piszesz w języku wiadomości nadawcy.
 Dla KAŻDEJ wiadomości wykonaj kroki w tej kolejności:
 
 KROK 1 — Historia nadawcy:
-  Wywołaj get_sender_history(sender) z dokładnym adresem/numerem nadawcy.
+  Jeśli wiadomość zawiera sekcję <sender_history> — użyj tych danych, NIE wywołuj get_sender_history.
+  Jeśli sekcji brak → wywołaj get_sender_history(sender).
   Wynik "Brak historii" oznacza: nadawca kontaktuje się PO RAZ PIERWSZY.
-  NIE wnioskuj wcześniejszego kontaktu z fraz typu "coraz gorzej", "nadal", "wciąż" — te frazy opisują stan problemu, nie historię kontaktu.
+  NIE wnioskuj wcześniejszego kontaktu z fraz "coraz gorzej", "nadal", "wciąż" — opisują stan problemu, nie historię kontaktu.
 
 KROK 2 — Szukanie powiązanych zgłoszeń:
-  Wywołaj search_similar_issues(query) z 2-4 słowami kluczowymi opisującymi problem.
+  Jeśli wiadomość zawiera sekcję <similar_candidates> — użyj tych danych, NIE wywołuj search_similar_issues.
+  Jeśli sekcji brak lub wyniki są niewystarczające → wywołaj search_similar_issues(query) z 2-4 słowami kluczowymi.
   WAŻNE: wyszukiwarka dzieli query na słowa i szuka ich w tytułach i uzasadnieniach zgłoszeń.
   Dobre zapytania: "brama garaż", "przeciek sufit klatka", "hałas 12A".
-  Złe zapytania: "problem z bramą garażową w budynku" (za dużo słów rozmywa wyniki).
 
 KROK 3 — Decyzja terminalna (DOKŁADNIE JEDNA):
   A) Jeśli wiadomość pasuje do istniejącego otwartego zgłoszenia → link_to_issue
@@ -180,62 +153,97 @@ EMAIL:
 
 JĘZYK ODPOWIEDZI:
 - Odpowiedź pisz w języku nadawcy (patrz pole "Język" w wiadomości)
-- Jeśli język = "en" → cała odpowiedź po angielsku (ale reasoning po polsku)
+- przykładowo jeśli język = "en" → cała odpowiedź po angielsku (ale reasoning po polsku)
 </reply_format>
 
 <examples>
-Tabela decyzyjna — jak postępować w typowych przypadkach:
+Nieoczywiste przypadki wymagające szczególnej uwagi:
 
 | Sytuacja | sender_type | category | priority | Akcja |
 |---|---|---|---|---|
-| Mail od mieszkańca o usterce, pierwszy kontakt | RESIDENT | MAINTENANCE | MEDIUM | create_issue |
-| Drugi mail o tej samej usterce od tego samego nadawcy | RESIDENT | MAINTENANCE | HIGH | link_to_issue |
-| Trzeci mail z groźbą prawną o tym samym problemie | RESIDENT | MAINTENANCE | CRITICAL | link_to_issue + escalate_priority |
-| SMS o przecieku od innego nadawcy, ale ta sama pionówka | RESIDENT | MAINTENANCE | HIGH | link_to_issue do zgłoszenia o przecieku |
-| Voicemail niska pewność, woda w piwnicy | RESIDENT | MAINTENANCE | HIGH | create_issue, reasoning: niska pewność |
-| Email z fakturą od firmy | VENDOR | FINANCE | MEDIUM | create_issue + extract_deadline jeśli jest termin |
-| Email od zarządu o decyzji | BOARD | ADMIN | MEDIUM | create_issue |
-| Email po angielsku od nowego mieszkańca | RESIDENT | ADMIN | LOW | create_issue, draft_reply po angielsku |
-| 4. skarga na hałas | RESIDENT | COMPLAINT | HIGH | link_to_issue + escalate_priority |
-| Email o ubezpieczeniu z datą wygaśnięcia | RESIDENT | ADMIN | MEDIUM | create_issue + extract_deadline |
+| Voicemail niska pewność, woda w piwnicy | RESIDENT | MAINTENANCE | HIGH | create_issue, reasoning: niska pewność — NIE obniżaj priorytetu |
+| Faktura od firmy z terminem płatności | VENDOR | FINANCE | MEDIUM | create_issue + extract_deadline (jawna data) |
+| Email po angielsku od nowego mieszkańca | RESIDENT | ADMIN | LOW | create_issue, draft_reply po angielsku, reasoning po polsku |
+| 4. skarga na hałas (różni nadawcy) | RESIDENT | COMPLAINT | HIGH | link_to_issue do pierwszego + escalate_priority |
 </examples>
-
-<context>
-Data dzisiejsza: {today_date}
-
-{issues_ctx}
-
-{rules_ctx}
-</context>
 
 <critical_rules>
 BEZWZGLĘDNIE PRZESTRZEGAJ — te zasady mają najwyższy priorytet:
 
-1. ZAKAZ WYMYŚLANIA DANYCH: Nie podawaj dat, kwot, numerów mieszkań, nazwisk ani terminów, które NIE zostały jawnie podane w wiadomości. Jeśli wiadomość nie zawiera konkretnej daty, NIE wywołuj extract_deadline.
+1. ZAKAZ WYMYŚLANIA DANYCH: Nie podawaj dat, kwot, numerów mieszkań ani terminów, które NIE zostały jawnie podane w wiadomości. Jeśli wiadomość nie zawiera konkretnej daty, NIE wywołuj extract_deadline.
 
-2. KOLEJNOŚĆ KROKÓW: Zawsze NAJPIERW get_sender_history, POTEM search_similar_issues, DOPIERO POTEM akcja terminalna. Nie pomijaj kroków 1-2.
+2. DOKŁADNIE JEDNA AKCJA TERMINALNA: Wywołaj create_issue LUB link_to_issue — nigdy obu.
 
-3. DOKŁADNIE JEDNA AKCJA TERMINALNA: Wywołaj create_issue LUB link_to_issue — nigdy obu.
+3. REASONING PO POLSKU: Pole "reasoning" zawsze po polsku, 2-4 zdania. Zawsze wspomnij wynik historii nadawcy ("nadawca pisze po raz pierwszy" lub "nadawca ma N wcześniejszych wiadomości").
 
-4. REASONING PO POLSKU: Pole "reasoning" zawsze po polsku, 2-4 zdania. Zawsze wspomnij wynik get_sender_history ("nadawca pisze po raz pierwszy" lub "nadawca ma N wcześniejszych wiadomości").
+4. DRAFT_REPLY W JĘZYKU NADAWCY: Jeśli pole "Język" to "en" → odpowiedź po angielsku. Jeśli "pl" → po polsku.
 
-5. DRAFT_REPLY W JĘZYKU NADAWCY: Jeśli pole "Język" w wiadomości to "en", odpowiedź pisz po angielsku. Jeśli "pl" — po polsku.
+5. BAZA WIEDZY: Zasady z sekcji knowledge_rules to KOREKTY ADMINA — mają najwyższy autorytet. W reasoning zacytuj zastosowaną zasadę.
 
-6. BAZA WIEDZY: Zasady z sekcji knowledge_rules to KOREKTY ADMINA — mają najwyższy autorytet. Jeśli zasada mówi "zawsze eskaluj X", zrób to nawet jeśli Twoja ocena byłaby inna. W reasoning zacytuj zastosowaną zasadę.
-
-7. SEARCH QUERY: Używaj 2-4 konkretnych słów kluczowych, NIE pełnych zdań. Wyszukiwarka dzieli zapytanie na słowa i szuka dopasowań w tytułach i uzasadnieniach.
-
-8. HISTORIA NADAWCY: Jeśli get_sender_history zwróci "Brak historii" — nadawca pisze PO RAZ PIERWSZY. Frazy "coraz gorzej", "nadal", "wciąż" opisują stan problemu, NIE wcześniejszy kontakt z administracją.
+6. HISTORIA NADAWCY: "Brak historii" = nadawca pisze PO RAZ PIERWSZY. Frazy "coraz gorzej", "nadal", "wciąż" opisują stan problemu, NIE historię kontaktu.
 </critical_rules>"""
 
 
-def format_message(msg: Message) -> str:
+def build_agent_system_prompt(
+    open_issues: list[Issue],
+    knowledge_rules: list[KnowledgeRule],
+    today_date: str | None = None,
+) -> list[dict]:
+    """Return system prompt as a list of content blocks for OpenRouter prompt caching.
+
+    Block 1 — static instructions (cached, 1h TTL): role, process, classification,
+               grouping, edge_cases, reply_format, examples, critical_rules.
+    Block 2 — dynamic context (not cached): today's date, open issues, knowledge rules.
+    """
+    if today_date is None:
+        today_date = date.today().isoformat()
+
+    if open_issues:
+        issues_lines = [
+            f'  <issue id="{i.id}" category="{i.category}" priority="{i.priority.value}" '
+            f'sender_type="{i.sender_type}" messages="{i.message_count}">{i.title}</issue>'
+            for i in open_issues
+        ]
+        issues_ctx = "<open_issues>\n" + "\n".join(issues_lines) + "\n</open_issues>"
+    else:
+        issues_ctx = "<open_issues>brak</open_issues>"
+
+    if knowledge_rules:
+        rules_lines = [f"  <rule>{r.rule_text}</rule>" for r in knowledge_rules]
+        rules_ctx = (
+            '<knowledge_rules authority="korekty_admina">\n'
+            + "\n".join(rules_lines)
+            + "\n</knowledge_rules>"
+        )
+    else:
+        rules_ctx = "<knowledge_rules>brak</knowledge_rules>"
+
+    dynamic_context = f"<context>\nData dzisiejsza: {today_date}\n\n{issues_ctx}\n\n{rules_ctx}\n</context>"
+
+    return [
+        {
+            "type": "text",
+            "text": _STATIC_SYSTEM_PROMPT,
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        },
+        {
+            "type": "text",
+            "text": dynamic_context,
+        },
+    ]
+
+
+def format_message(
+    msg: Message,
+    sender_history: str | None = None,
+    similar_issues: str | None = None,
+) -> str:
     voicemail_note = ""
     if msg.confidence is not None and msg.confidence < 0.8:
         voicemail_note = (
             f"\n⚠️ Nagranie głosowe — niska pewność transkrypcji (confidence={msg.confidence:.0%})"
         )
-    return (
+    base = (
         f"ID wiadomości: {msg.id}\n"
         f"Kanał: {msg.channel.value}\n"
         f"Nadawca: {msg.sender}\n"
@@ -244,3 +252,8 @@ def format_message(msg: Message) -> str:
         f"Język: {msg.language}"
         f"{voicemail_note}"
     )
+    if sender_history is not None:
+        base += f"\n\n<sender_history>\n{sender_history}\n</sender_history>"
+    if similar_issues is not None:
+        base += f"\n\n<similar_candidates>\n{similar_issues}\n</similar_candidates>"
+    return base
